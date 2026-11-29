@@ -25,7 +25,7 @@ public class BossOnlyTest
 
 	private void hit(long time, String target, int amount, Object creature)
 	{
-		tracker.addHit(new Hit(time, "Me", target, amount, HitSource.SELF));
+		tracker.addHit(new Hit(time, "Me", target, amount));
 		tracker.markAttacked(creature);
 	}
 
@@ -133,23 +133,10 @@ public class BossOnlyTest
 		hit(1000, "Guard", 5, guard);
 		hitBoss(3000, 10);
 
-		tracker.addDot(new DotHit(4000, "Guard", DotType.POISON, 4), guard, true);
-		tracker.addDot(new DotHit(4000, "Vorkath", DotType.VENOM, 6), boss, true);
+		tracker.addDot(new DotHit(4000, "Guard", DotType.POISON, 4), guard);
+		tracker.addDot(new DotHit(4000, "Vorkath", DotType.VENOM, 6), boss);
 
 		assertEquals(6, tracker.current().dot.total);
-	}
-
-	@Test
-	public void partyHitsOnABossCountAsABossFight()
-	{
-		hit(1000, "Guard", 5, guard);
-		tracker.addHit(new Hit(3000, "Friend", "Vorkath", 9, HitSource.PARTY));
-
-		assertEquals(5, tracker.markBossHit().totalDamage);
-		assertEquals(9, tracker.current().totalDamage);
-		assertTrue(tracker.current().boss);
-		// It does not hold the fight open, as the local player has not hit the boss.
-		assertNotNull(tracker.expire(18_000, 15_000, creature -> true));
 	}
 
 	@Test

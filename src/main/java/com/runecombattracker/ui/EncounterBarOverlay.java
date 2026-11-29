@@ -7,7 +7,7 @@ import javax.inject.Singleton;
 import net.runelite.api.Client;
 import net.runelite.client.config.ConfigManager;
 
-/** The Encounter bar on its own, used only while it is detached from the player cells. */
+/** The Encounter bar on its own, used only while it is detached from the player bar. */
 @Singleton
 public class EncounterBarOverlay extends AbstractMeterOverlay
 {
@@ -15,7 +15,7 @@ public class EncounterBarOverlay extends AbstractMeterOverlay
 	private EncounterBarOverlay(Client client, CombatTracker tracker, CombatTrackerConfig config, ConfigManager configManager)
 	{
 		super(client, tracker, config, configManager, "Encounter bar");
-		// Stacks above the player cells while both still sit in the same corner.
+		// Stacks above the player bar while both still sit in the same corner.
 		setPriority(PRIORITY_HIGH);
 	}
 

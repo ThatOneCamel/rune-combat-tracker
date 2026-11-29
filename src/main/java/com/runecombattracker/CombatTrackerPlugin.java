@@ -2,9 +2,7 @@ package com.runecombattracker;
 
 import com.google.gson.Gson;
 import com.google.inject.Provides;
-import com.runecombattracker.party.RctHitsUpdate;
 import com.runecombattracker.tracking.AmmoCounter;
-import com.runecombattracker.tracking.AttackStyle;
 import com.runecombattracker.tracking.BossList;
 import com.runecombattracker.tracking.PrayerCounter;
 import com.runecombattracker.tracking.ResourceUse;
@@ -14,17 +12,15 @@ import com.runecombattracker.tracking.DotType;
 import com.runecombattracker.tracking.EncounterLog;
 import com.runecombattracker.tracking.EncounterStats;
 import com.runecombattracker.tracking.Hit;
-import com.runecombattracker.tracking.HitSource;
 import com.runecombattracker.ui.AbstractMeterOverlay;
+import com.runecombattracker.ui.DisplayName;
 import com.runecombattracker.ui.EncounterBarOverlay;
 import com.runecombattracker.ui.MeterOverlay;
 import com.runecombattracker.ui.MeterPanel;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
@@ -40,10 +36,8 @@ import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.NPC;
 import net.runelite.api.Player;
-import net.runelite.api.Prayer;
 import net.runelite.api.Skill;
 import net.runelite.api.events.ActorDeath;
-import net.runelite.api.events.AnimationChanged;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.HitsplatApplied;
@@ -58,9 +52,6 @@ import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ClientShutdown;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.input.MouseManager;
-import net.runelite.client.party.PartyMember;
-import net.runelite.client.party.PartyService;
-import net.runelite.client.party.WSClient;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
@@ -81,9 +72,6 @@ import org.slf4j.LoggerFactory;
 public class CombatTrackerPlugin extends Plugin
 {
 	private static final Logger logger = LoggerFactory.getLogger(CombatTrackerPlugin.class);
-	/** Higher than any real hitsplat; anything above it from the network is junk. */
-	private static final int MAX_PLAUSIBLE_HIT = 5000;
-	private static final int MAX_HITS_PER_MESSAGE = 64;
 	/** Further than this from a boss, in tiles, the player has left the fight. */
 	private static final int BOSS_LEASH_TILES = 32;
 
@@ -93,6 +81,8 @@ public class CombatTrackerPlugin extends Plugin
 	private ClientThread clientThread;
 	@Inject
 	private CombatTrackerConfig config;
+	@Inject
+	private ConfigManager configManager;
 	@Inject
 	private CombatTracker tracker;
 	@Inject
@@ -106,19 +96,12 @@ public class CombatTrackerPlugin extends Plugin
 	@Inject
 	private MouseManager mouseManager;
 	@Inject
-	private PartyService partyService;
-	@Inject
-	private WSClient wsClient;
-	@Inject
 	private ScheduledExecutorService executor;
 	@Inject
 	private Gson gson;
 
-	private final List<RctHitsUpdate.Entry> outgoing = new ArrayList<>();
 	private final PrayerCounter prayerCounter = new PrayerCounter();
 	private final AmmoCounter ammoCounter = new AmmoCounter();
-	/** An attack seen this tick, waiting for the tick's prayers. */
-	private AttackStyle pendingAttack;
 	private EncounterLog encounterLog;
 	private MeterPanel panel;
 	private NavigationButton navButton;
@@ -136,10 +119,7 @@ public class CombatTrackerPlugin extends Plugin
 		encounterLog = new EncounterLog(getPluginDirectory(), gson);
 		tracker.setHistoryLimit(config.historySize());
 		tracker.setBossesOnly(config.bossesOnly());
-		if (Features.MULTIPLAYER)
-		{
-			wsClient.registerMessage(RctHitsUpdate.class);
-		}
+		tidyDisplayName();
 		clientThread.invoke(() ->
 		{
 			prayerCounter.reset();
@@ -209,11 +189,6 @@ public class CombatTrackerPlugin extends Plugin
 		clientToolbar.removeNavigation(navButton);
 		MeterPanel closing = panel;
 		SwingUtilities.invokeLater(closing::stopClock);
-		if (Features.MULTIPLAYER)
-		{
-			wsClient.unregisterMessage(RctHitsUpdate.class);
-		}
-		outgoing.clear();
 		panel = null;
 	}
 
@@ -235,25 +210,16 @@ public class CombatTrackerPlugin extends Plugin
 			String target = nameOf(actor);
 			boolean maxRoll = isMaxRoll(hitsplat.getHitsplatType());
 			tracker.addHit(new Hit(System.currentTimeMillis(), clean(local.getName()), target,
-				hitsplat.getAmount(), HitSource.SELF, maxRoll));
+				hitsplat.getAmount(), maxRoll));
 			tracker.markAttacked(actor);
 			if (actor instanceof NPC && isNamedBoss(target))
 			{
 				finish(tracker.markBoss(actor));
 			}
-			if (Features.MULTIPLAYER && config.shareDamage() && partyService.isInParty())
-			{
-				outgoing.add(new RctHitsUpdate.Entry(target, hitsplat.getAmount(), maxRoll));
-			}
 		}
 		else if (hitsplat.isOthers())
 		{
 			tracker.markShared(actor);
-			if (Features.MULTIPLAYER && config.showOthers() && actor instanceof NPC)
-			{
-				tracker.addHit(new Hit(System.currentTimeMillis(), CombatTracker.UNATTRIBUTED_NAME, nameOf(actor),
-					hitsplat.getAmount(), HitSource.UNATTRIBUTED));
-			}
 		}
 		else if (isShieldDamage(actor, hitsplat.getHitsplatType()))
 		{
@@ -265,43 +231,9 @@ public class CombatTrackerPlugin extends Plugin
 			if (type != null && config.trackDot())
 			{
 				tracker.addDot(new DotHit(System.currentTimeMillis(), nameOf(actor), type, hitsplat.getAmount()),
-					actor, config.dotUnsharedOnly());
+					actor);
 			}
 		}
-	}
-
-	@Subscribe
-	public void onAnimationChanged(AnimationChanged event)
-	{
-		Actor actor = event.getActor();
-		if (actor == client.getLocalPlayer())
-		{
-			AttackStyle style = AttackStyle.ofAnimation(actor.getAnimation());
-			if (style != null)
-			{
-				pendingAttack = style;
-			}
-		}
-	}
-
-	/**
-	 * Prayers are read at the end of the attack's tick, not when the hit lands, by when they may
-	 * have been switched.
-	 */
-	private void countAttack()
-	{
-		AttackStyle style = pendingAttack;
-		pendingAttack = null;
-		if (style == null || !Features.PRAYER_UPTIME || !config.trackUptime())
-		{
-			return;
-		}
-		boolean prayed = false;
-		for (Prayer prayer : style.prayers)
-		{
-			prayed |= client.getVarbitValue(prayer.getVarbit()) == 1;
-		}
-		tracker.addResource(ResourceUse.attack(System.currentTimeMillis(), style, prayed));
 	}
 
 	@Subscribe
@@ -406,61 +338,9 @@ public class CombatTrackerPlugin extends Plugin
 	}
 
 	@Subscribe
-	public void onRctHitsUpdate(RctHitsUpdate update)
-	{
-		// Party messages arrive off the client thread.
-		clientThread.invoke(() -> receive(update));
-	}
-
-	private void receive(RctHitsUpdate update)
-	{
-		List<RctHitsUpdate.Entry> entries = update.getHits();
-		if (!Features.MULTIPLAYER || !config.showParty() || entries == null || entries.size() > MAX_HITS_PER_MESSAGE)
-		{
-			return;
-		}
-		PartyMember me = partyService.getLocalMember();
-		PartyMember sender = partyService.getMemberById(update.getMemberId());
-		if (sender == null || (me != null && me.getMemberId() == sender.getMemberId()))
-		{
-			return;
-		}
-		String name = clean(sender.getDisplayName());
-		if (config.nearbyOnly() && !isVisible(name))
-		{
-			return;
-		}
-		long now = System.currentTimeMillis();
-		for (RctHitsUpdate.Entry entry : entries)
-		{
-			if (entry != null && entry.getTarget() != null
-				&& entry.getAmount() >= 0 && entry.getAmount() <= MAX_PLAUSIBLE_HIT)
-			{
-				String target = clean(entry.getTarget());
-				tracker.addHit(new Hit(now, name, target, entry.getAmount(), HitSource.PARTY,
-					entry.isMaxRoll()));
-				if (isNamedBoss(target))
-				{
-					finish(tracker.markBossHit());
-				}
-			}
-		}
-	}
-
-	@Subscribe
 	public void onGameTick(GameTick event)
 	{
 		countAmmo();
-		countAttack();
-
-		if (!outgoing.isEmpty())
-		{
-			if (partyService.isInParty())
-			{
-				partyService.send(new RctHitsUpdate(new ArrayList<>(outgoing)));
-			}
-			outgoing.clear();
-		}
 
 		markHealthBarBoss();
 		finish(tracker.expire(System.currentTimeMillis(), config.idleTimeout() * 1000L, this::isHoldingFight));
@@ -477,12 +357,10 @@ public class CombatTrackerPlugin extends Plugin
 		// No game ticks arrive on the login screen, so close the fight now.
 		if (event.getGameState() == GameState.LOGIN_SCREEN || event.getGameState() == GameState.HOPPING)
 		{
-			outgoing.clear();
 			endFight();
 			tracker.forgetAll();
 			prayerCounter.reset();
 			ammoCounter.reset();
-			pendingAttack = null;
 		}
 	}
 
@@ -493,6 +371,7 @@ public class CombatTrackerPlugin extends Plugin
 		{
 			tracker.setHistoryLimit(config.historySize());
 			tracker.setBossesOnly(config.bossesOnly());
+			tidyDisplayName();
 			refreshPanel();
 		}
 	}
@@ -504,6 +383,20 @@ public class CombatTrackerPlugin extends Plugin
 		if (saved != null)
 		{
 			event.waitFor(saved);
+		}
+	}
+
+	/**
+	 * RuneLite's text box takes line breaks and any length, so what is saved is trimmed to what the
+	 * overlay will show. The box catches up when the settings are reopened.
+	 */
+	private void tidyDisplayName()
+	{
+		String saved = config.customDisplayName();
+		String tidy = DisplayName.clean(saved);
+		if (!tidy.equals(saved))
+		{
+			configManager.setConfiguration(CombatTrackerConfig.GROUP, "customDisplayName", tidy);
 		}
 	}
 
@@ -521,7 +414,7 @@ public class CombatTrackerPlugin extends Plugin
 	private void markHealthBarBoss()
 	{
 		int shown = client.getVarpValue(VarPlayerID.HPBAR_HUD_NPC);
-		if (shown > 0 && config.useHealthBar())
+		if (shown > 0)
 		{
 			finish(tracker.markBossesAmongAttacked(
 				creature -> creature instanceof NPC && ((NPC) creature).getId() == shown));
@@ -534,10 +427,6 @@ public class CombatTrackerPlugin extends Plugin
 	 */
 	private boolean isHoldingFight(Object creature)
 	{
-		if (!config.holdForBosses())
-		{
-			return false;
-		}
 		NPC boss = (NPC) creature;
 		Player local = client.getLocalPlayer();
 		return local != null && !boss.isDead()
@@ -609,19 +498,6 @@ public class CombatTrackerPlugin extends Plugin
 		}
 	}
 
-	private boolean isVisible(String name)
-	{
-		String wanted = Text.standardize(name);
-		for (Player player : client.getTopLevelWorldView().players())
-		{
-			if (player != null && player.getName() != null && Text.standardize(player.getName()).equals(wanted))
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
 	/**
 	 * Phantom Muspah's shield is its prayer, so damage to it shows as prayer drain. Other monsters'
 	 * prayer drain is left alone.
@@ -672,6 +548,6 @@ public class CombatTrackerPlugin extends Plugin
 
 	private static String clean(String name)
 	{
-		return Text.removeTags(name).replace(' ', ' ');
+		return Text.removeTags(name).replace('\u00A0', ' ');
 	}
 }

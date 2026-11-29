@@ -3,7 +3,6 @@ package com.runecombattracker;
 import com.runecombattracker.ui.CellStat;
 import com.runecombattracker.ui.MeterAlignment;
 import com.runecombattracker.ui.MeterFont;
-import com.runecombattracker.ui.MeterLayout;
 import java.awt.Color;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
@@ -17,7 +16,7 @@ public interface CombatTrackerConfig extends Config
 {
 	String GROUP = "runecombattracker";
 
-	@ConfigSection(name = "Fights", description = "When fights end and get saved", position = 0)
+	@ConfigSection(name = "General", description = "What is tracked and saved, and when fights end", position = 0)
 	String fightSection = "fights";
 
 	@ConfigSection(name = "Overlay", description = "How the meter looks", position = 1)
@@ -26,105 +25,72 @@ public interface CombatTrackerConfig extends Config
 	@ConfigSection(name = "Encounter bar", description = "The bar with the fight time", position = 2)
 	String encounterBarSection = "encounterBar";
 
-	@ConfigSection(name = "Player bars", description = "What each player's bar shows", position = 3)
+	@ConfigSection(name = "Player bar", description = "What your player bar shows", position = 3)
 	String playerSection = "players";
-
-	// No heading while party sharing is held back, as every setting under it is hidden.
-	String partySection = "party";
 
 	@Range(min = 3, max = 300)
 	@Units(Units.SECONDS)
 	@ConfigItem(keyName = "idleTimeout", name = "End fight after", section = fightSection, position = 0,
 		description = "A fight ends after this long with no hits from you. "
-		+ "While a boss holds the fight open, the time starts once it dies or you leave.")
+		+ "A boss that is alive and nearby keeps it open.")
 	default int idleTimeout()
 	{
 		return 15;
 	}
 
 	@Range(min = 1, max = 100)
-	@ConfigItem(keyName = "historySize", name = "Fights kept", section = fightSection, position = 4,
+	@ConfigItem(keyName = "historySize", name = "Fights kept", section = fightSection, position = 2,
 		description = "Finished fights kept in the side panel until the client closes")
 	default int historySize()
 	{
 		return 25;
 	}
 
-	@ConfigItem(keyName = "saveLogs", name = "Save fight logs", section = fightSection, position = 5,
+	@ConfigItem(keyName = "saveLogs", name = "Save fight logs", section = fightSection, position = 3,
 		description = "Write each finished fight to .runelite/plugin-data/rune-combat-tracker")
 	default boolean saveLogs()
 	{
 		return false;
 	}
 
-	@ConfigItem(keyName = "holdForBosses", name = "Keep boss fights open", section = fightSection,
-		position = 1,
-		description = "Do not end a fight during a boss's downtime while it is alive and you are still there")
-	default boolean holdForBosses()
-	{
-		return true;
-	}
-
-	@ConfigItem(keyName = "useHealthBar", name = "Bosses: use health bar", section = fightSection, position = 2,
-		description = "Also treat the monster on the game's boss health bar as a boss")
-	default boolean useHealthBar()
-	{
-		return true;
-	}
-
-	@ConfigItem(keyName = "extraBosses", name = "Bosses: your own list", section = fightSection, position = 3,
-		description = "More monsters to treat as bosses, by name, separated by commas")
+	@ConfigItem(keyName = "extraBosses", name = "Additional bosses to track", section = fightSection, position = 1,
+		description = "Monsters to treat as bosses if they are not recognised. Separate names with commas.")
 	default String extraBosses()
 	{
 		return "";
 	}
 
 	@ConfigItem(keyName = "bossesOnly", name = "Sidebar and logs: bosses only", section = fightSection,
-		position = 6, description = "Other fights show on the overlay only. "
-		+ "The side panel can still keep the most recent one.")
+		position = 4, description = "List and save only boss fights. Other fights still show on the overlay, "
+		+ "and Keep last fight can add the latest one.")
 	default boolean bossesOnly()
 	{
 		return true;
 	}
 
-	@ConfigItem(keyName = "trackDot", name = "Track DoT damage", section = fightSection, position = 7,
-		description = "Total poison, venom and burn on targets you have attacked. Kept out of damage and DPS.")
+	@ConfigItem(keyName = "trackDot", name = "Track DoT damage", section = fightSection, position = 5,
+		description = "Total poison, venom and burn on targets you have attacked, until another player is seen "
+		+ "hitting them. Kept out of damage and DPS.")
 	default boolean trackDot()
 	{
 		return true;
 	}
 
-	@ConfigItem(keyName = "dotUnsharedOnly", name = "DoT: unshared targets only", section = fightSection,
-		position = 8, description = "Stop counting DoT on a target once another player is seen hitting it. "
-		+ "The game does not say who applied it.")
-	default boolean dotUnsharedOnly()
-	{
-		return true;
-	}
-
-	@ConfigItem(keyName = "trackPrayer", name = "Track prayer points", section = fightSection, position = 9,
+	@ConfigItem(keyName = "trackPrayer", name = "Track prayer points", section = fightSection, position = 6,
 		description = "Total prayer lost and restored in each fight. Drains by monsters count as lost.")
 	default boolean trackPrayer()
 	{
 		return true;
 	}
 
-	@ConfigItem(keyName = "trackAmmo", name = "Track ammunition", section = fightSection, position = 10,
+	@ConfigItem(keyName = "trackAmmo", name = "Track ammunition", section = fightSection, position = 7,
 		description = "Count arrows, bolts and thrown weapons used in each fight")
 	default boolean trackAmmo()
 	{
 		return true;
 	}
 
-	@ConfigItem(keyName = "trackUptime", name = "Track prayer uptime", section = fightSection, position = 11, hidden = true,
-		description = "Experimental. How many attacks had an offensive prayer on. "
-		+ "Only crossbows and the Twinflame staff are recognised so far.")
-	default boolean trackUptime()
-	{
-		return true;
-	}
-
-	@ConfigItem(keyName = "showOverlay", name = "Show overlay", section = overlaySection, position = 0,
+	@ConfigItem(keyName = "showOverlay", name = "Enable overlay", section = overlaySection, position = 0,
 		description = "Show the on-screen meter")
 	default boolean showOverlay()
 	{
@@ -162,15 +128,8 @@ public interface CombatTrackerConfig extends Config
 		return MeterFont.RUNESCAPE;
 	}
 
-	@ConfigItem(keyName = "layout", name = "Layout", section = overlaySection, position = 5,
-		description = "Side by side, or stacked")
-	default MeterLayout layout()
-	{
-		return MeterLayout.HORIZONTAL;
-	}
-
 	@ConfigItem(keyName = "alignment", name = "Alignment", section = overlaySection, position = 6,
-		description = "How the player bars line up with the Encounter bar while attached. Seen when one is wider than the other.")
+		description = "How the player bar lines up with the Encounter bar while attached. Seen when one is wider than the other.")
 	default MeterAlignment alignment()
 	{
 		return MeterAlignment.CENTER;
@@ -203,7 +162,7 @@ public interface CombatTrackerConfig extends Config
 	}
 
 	@ConfigItem(keyName = "detachEncounterBar", name = "Detach Encounter bar", section = encounterBarSection, position = 1,
-		description = "Move and place the Encounter bar separately from the player bars")
+		description = "Move and place the Encounter bar separately from the player bar")
 	default boolean detachEncounterBar()
 	{
 		return false;
@@ -230,52 +189,45 @@ public interface CombatTrackerConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(keyName = "showEncounterRank", name = "Show your rank", section = encounterBarSection, position = 5, hidden = true,
-		description = "Show your place by damage when there are other players. Needs a wide bar that is not compact.")
-	default boolean showEncounterRank()
-	{
-		return true;
-	}
-
-	@ConfigItem(keyName = "showPlayerBars", name = "Show player bars", section = playerSection, position = 0,
+	@ConfigItem(keyName = "showPlayerBars", name = "Show player bar", section = playerSection, position = 0,
 		description = "Turn off to show only the Encounter bar")
 	default boolean showPlayerBars()
 	{
 		return true;
 	}
 
-	@ConfigItem(keyName = "compactPlayers", name = "Compact player bars", section = playerSection, position = 1,
-		description = "Put each name and DPS together on the damage bar")
+	@ConfigItem(keyName = "compactPlayers", name = "Compact player bar", section = playerSection, position = 1,
+		description = "Put your name and DPS together on the damage bar")
 	default boolean compactPlayers()
 	{
 		return false;
 	}
 
 	@ConfigItem(keyName = "leftStat", name = "Bottom left", section = playerSection, position = 2,
-		description = "Shown in the bottom left of each player's bar")
+		description = "Shown in the bottom left of your player bar")
 	default CellStat leftStat()
 	{
 		return CellStat.MAX_HIT;
 	}
 
 	@ConfigItem(keyName = "rightStat", name = "Bottom right", section = playerSection, position = 3,
-		description = "Shown in the bottom right of each player's bar")
+		description = "Shown in the bottom right of your player bar")
 	default CellStat rightStat()
 	{
 		return CellStat.SWINGS;
 	}
 
-	@ConfigItem(keyName = "showSelfAsYou", name = "Show my name as YOU", section = playerSection, position = 4,
-		description = "Replaces your name on the overlay. Logs keep your name.")
-	default boolean showSelfAsYou()
+	@ConfigItem(keyName = "customDisplayName", name = "Display name", section = playerSection, position = 4,
+		description = "Up to 12 letters, numbers, spaces, hyphens or underscores. Leave empty to use your username.")
+	default String customDisplayName()
 	{
-		return false;
+		return "";
 	}
 
 	@Range(min = 110, max = 220)
 	@Units(Units.PIXELS)
-	@ConfigItem(keyName = "cellWidth", name = "Player width", section = playerSection, position = 5,
-		description = "Width of each player's bar at 100% size")
+	@ConfigItem(keyName = "cellWidth", name = "Bar width", section = playerSection, position = 5,
+		description = "Width of your player bar at 100% size")
 	default int cellWidth()
 	{
 		return 124;
@@ -284,7 +236,7 @@ public interface CombatTrackerConfig extends Config
 	@Range(min = 60, max = 160)
 	@Units(Units.PERCENT)
 	@ConfigItem(keyName = "barHeight", name = "Bar height", section = playerSection, position = 6,
-		description = "Height of the player bars. They stop shrinking when the text needs the room.")
+		description = "Height of the player bar. It stops shrinking when the text needs the room.")
 	default int barHeight()
 	{
 		return 100;
@@ -293,18 +245,10 @@ public interface CombatTrackerConfig extends Config
 	@Range(min = 70, max = 150)
 	@Units(Units.PERCENT)
 	@ConfigItem(keyName = "textSize", name = "Text size", section = playerSection, position = 7,
-		description = "Size of the text on the player bars. The RuneScape font is sharpest at 100%.")
+		description = "Size of the text on the player bar. The RuneScape font is sharpest at 100%.")
 	default int textSize()
 	{
 		return 100;
-	}
-
-	@Range(min = 1, max = 24)
-	@ConfigItem(keyName = "maxPlayers", name = "Max players", section = playerSection, position = 8, hidden = true,
-		description = "Most players shown. You are always included.")
-	default int maxPlayers()
-	{
-		return 8;
 	}
 
 	@ConfigItem(keyName = "selfColor", name = "Your bar colour", section = playerSection, position = 9,
@@ -340,34 +284,5 @@ public interface CombatTrackerConfig extends Config
 	default Color maxHitBarColor()
 	{
 		return new Color(0x00E676);
-	}
-
-	@ConfigItem(keyName = "shareDamage", name = "Share my damage", section = partySection, position = 0, hidden = true,
-		description = "Send your hits to your RuneLite party so their meters can show you")
-	default boolean shareDamage()
-	{
-		return true;
-	}
-
-	@ConfigItem(keyName = "showParty", name = "Show party members", section = partySection, position = 1, hidden = true,
-		description = "Show party members who also run this plugin")
-	default boolean showParty()
-	{
-		return true;
-	}
-
-	@ConfigItem(keyName = "nearbyOnly", name = "Nearby members only", section = partySection, position = 2, hidden = true,
-		description = "Ignore party members you cannot see, so their fights elsewhere do not mix into yours")
-	default boolean nearbyOnly()
-	{
-		return true;
-	}
-
-	@ConfigItem(keyName = "showOthers", name = "Show 'Others' total", section = playerSection, position = 14, hidden = true,
-		description = "Lump together damage by other players on your targets. "
-			+ "The game does not say who dealt it.")
-	default boolean showOthers()
-	{
-		return false;
 	}
 }

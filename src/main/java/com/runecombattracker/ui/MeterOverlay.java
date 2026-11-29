@@ -7,7 +7,7 @@ import javax.inject.Singleton;
 import net.runelite.api.Client;
 import net.runelite.client.config.ConfigManager;
 
-/** The player cells, with the Encounter bar too unless it has been detached. */
+/** The player bar, with the Encounter bar too unless it has been detached. */
 @Singleton
 public class MeterOverlay extends AbstractMeterOverlay
 {
@@ -22,7 +22,7 @@ public class MeterOverlay extends AbstractMeterOverlay
 	{
 		if (config.detachEncounterBar())
 		{
-			return config.showPlayerBars() ? MeterRenderer.Part.PLAYERS : null;
+			return config.showPlayerBars() ? MeterRenderer.Part.PLAYER : null;
 		}
 		return config.showPlayerBars() || config.showEncounterBar() ? MeterRenderer.Part.ALL : null;
 	}

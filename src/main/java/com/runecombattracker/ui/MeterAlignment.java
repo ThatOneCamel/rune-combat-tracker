@@ -1,6 +1,6 @@
 package com.runecombattracker.ui;
 
-/** How the Encounter bar and player cells line up when one is wider than the other. */
+/** How the Encounter bar and player bar line up when one is wider than the other. */
 public enum MeterAlignment
 {
 	LEFT("Left"),

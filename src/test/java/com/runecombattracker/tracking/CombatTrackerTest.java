@@ -22,14 +22,14 @@ public class CombatTrackerTest
 
 	private final CombatTracker tracker = new CombatTracker();
 
-	private void hit(long time, String player, String target, int amount, HitSource source)
+	private void hit(long time, String target, int amount)
 	{
-		tracker.addHit(new Hit(time, player, target, amount, source));
+		tracker.addHit(new Hit(time, "Me", target, amount));
 	}
 
 	private void mine(long time, int amount)
 	{
-		hit(time, "Me", "Vorkath", amount, HitSource.SELF);
+		hit(time, "Vorkath", amount);
 	}
 
 	@Test
@@ -40,7 +40,7 @@ public class CombatTrackerTest
 		mine(11000, 20);
 
 		EncounterStats e = tracker.current();
-		PlayerStats me = e.player("Me");
+		PlayerStats me = e.player;
 		assertEquals(10_000, e.durationMs);
 		assertEquals(50, me.getDamage());
 		assertEquals(3, me.getSwings());
@@ -49,18 +49,17 @@ public class CombatTrackerTest
 		assertEquals(5.0, me.getDps(), DELTA);
 		assertEquals(2.0 / 3, me.getAccuracy(), DELTA);
 		assertEquals(50.0 / 3, me.getAverageHit(), DELTA);
-		assertEquals(1.0, me.getShare(), DELTA);
 	}
 
 	@Test
 	public void maxRollsAreCountedFromTheGamesMark()
 	{
 		mine(1000, 48);
-		tracker.addHit(new Hit(2000, "Me", "Vorkath", 48, HitSource.SELF, true));
+		tracker.addHit(new Hit(2000, "Me", "Vorkath", 48, true));
 		mine(3000, 0);
 		mine(4000, 12);
 
-		PlayerStats me = tracker.current().player("Me");
+		PlayerStats me = tracker.current().player;
 		// An equal hit without the mark does not count.
 		assertEquals(1, me.getMaxRolls());
 		assertEquals(0.25, me.getMaxRollRate(), DELTA);
@@ -137,8 +136,8 @@ public class CombatTrackerTest
 		mine(1000, 10);
 		mine(7000, 10);
 
-		assertNull(tracker.expire(21_999, 15_000));
-		EncounterStats finished = tracker.expire(22_000, 15_000);
+		assertNull(tracker.expire(21_999, 15_000, held -> false));
+		EncounterStats finished = tracker.expire(22_000, 15_000, held -> false);
 
 		assertNotNull(finished);
 		// Nothing died, so the clock ran to the close: 21s from the first hit.
@@ -162,48 +161,15 @@ public class CombatTrackerTest
 	}
 
 	@Test
-	public void bystandersNeitherStartNorExtendAFight()
-	{
-		hit(500, CombatTracker.UNATTRIBUTED_NAME, "Vorkath", 40, HitSource.UNATTRIBUTED);
-		assertNull(tracker.current());
-
-		mine(1000, 10);
-		hit(2000, CombatTracker.UNATTRIBUTED_NAME, "Cow", 40, HitSource.UNATTRIBUTED);
-		hit(9000, CombatTracker.UNATTRIBUTED_NAME, "Vorkath", 40, HitSource.UNATTRIBUTED);
-
-		EncounterStats e = tracker.current();
-		assertEquals(0, e.durationMs);
-		assertEquals(10, e.totalDamage);
-		assertEquals(10, e.maxHit);
-		assertEquals(40, e.player(CombatTracker.UNATTRIBUTED_NAME).getDamage());
-		assertNotNull(tracker.expire(16_000, 15_000));
-	}
-
-	@Test
-	public void partyReportsReplaceTheUnattributedRow()
-	{
-		mine(1000, 10);
-		hit(1500, CombatTracker.UNATTRIBUTED_NAME, "Vorkath", 25, HitSource.UNATTRIBUTED);
-		hit(2000, "Friend", "Vorkath", 25, HitSource.PARTY);
-
-		EncounterStats e = tracker.current();
-		assertNull(e.player(CombatTracker.UNATTRIBUTED_NAME));
-		assertEquals(35, e.totalDamage);
-		assertEquals("Friend", e.players.get(0).name);
-		assertEquals("Friend", e.maxHitPlayer);
-		assertEquals(25.0 / 35, e.players.get(0).getShare(), DELTA);
-	}
-
-	@Test
 	public void fightIsNamedAfterTheMostDamagedTarget()
 	{
-		hit(1000, "Me", "Zombified Spawn", 5, HitSource.SELF);
+		hit(1000, "Zombified Spawn", 5);
 		mine(2000, 40);
-		hit(3000, "Me", "Zombified Spawn", 5, HitSource.SELF);
+		hit(3000, "Zombified Spawn", 5);
 
 		EncounterStats e = tracker.current();
 		assertEquals("Vorkath", e.title);
-		List<TargetStats> targets = e.player("Me").getTargets();
+		List<TargetStats> targets = e.player.getTargets();
 		assertEquals("Vorkath", targets.get(0).name);
 		assertEquals(10, targets.get(1).getDamage());
 		assertEquals(2, targets.get(1).getSwings());
@@ -215,8 +181,8 @@ public class CombatTrackerTest
 		mine(0, 600);
 		mine(120_000, 60);
 
-		assertEquals(5.5, tracker.current().player("Me").getDps(), DELTA);
-		assertEquals(1.0, tracker.current().player("Me").getRecentDps(), DELTA);
+		assertEquals(5.5, tracker.current().player.getDps(), DELTA);
+		assertEquals(1.0, tracker.current().player.getRecentDps(), DELTA);
 	}
 
 	@Test
@@ -243,7 +209,7 @@ public class CombatTrackerTest
 		mine(2000, 10);
 
 		assertEquals(10, before.totalDamage);
-		assertEquals(1, before.player("Me").getSwings());
+		assertEquals(1, before.player.getSwings());
 		assertEquals(20, tracker.current().totalDamage);
 	}
 

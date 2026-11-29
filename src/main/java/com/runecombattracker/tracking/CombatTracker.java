@@ -12,7 +12,7 @@ import java.util.stream.Collectors;
 import javax.inject.Singleton;
 
 /**
- * Groups hits into encounters. An encounter opens on the first attributed hit and closes after
+ * Groups hits into encounters. An encounter opens on the first hit and closes after
  * a stretch with none. Written from the client thread and read from the Swing thread.
  *
  * <p>With bosses only, an encounter without a boss is still metered but not listed. The latest one
@@ -21,7 +21,6 @@ import javax.inject.Singleton;
 @Singleton
 public class CombatTracker
 {
-	public static final String UNATTRIBUTED_NAME = "Others";
 	/** Ammunition leaves before its hit lands, so spending just before the first hit counts too. */
 	static final long RESOURCE_LEAD_MS = 3600;
 	/** Allows for spending noticed on the same game tick as the last hit. */
@@ -72,30 +71,18 @@ public class CombatTracker
 
 	public synchronized void addHit(Hit hit)
 	{
-		if (hit.source == HitSource.UNATTRIBUTED)
+		if (!active)
 		{
-			// A bystander's damage only counts against something we are already fighting.
-			if (!active || !isEngaged(hit.target))
-			{
-				return;
-			}
+			active = true;
+			startTime = hit.time;
+			heldTime = hit.time;
+			bossFight = false;
+			forgetClock();
+			hits.clear();
+			dots.clear();
+			shieldDamage = 0;
 		}
-		else
-		{
-			if (!active)
-			{
-				active = true;
-				startTime = hit.time;
-				heldTime = hit.time;
-				bossFight = false;
-				forgetClock();
-				hits.clear();
-				dots.clear();
-				shieldDamage = 0;
-			}
-			lastHitTime = hit.time;
-		}
-
+		lastHitTime = hit.time;
 		hits.add(hit);
 		changed();
 	}
@@ -150,16 +137,6 @@ public class CombatTracker
 		bosses.add(creature);
 		fightBosses.add(creature);
 		return bossJoins(attacked.getOrDefault(creature, 0));
-	}
-
-	/**
-	 * The hit just added was a party member's on a boss. It does not hold the encounter open.
-	 *
-	 * @return the encounter split off and closed by this call, or null
-	 */
-	public synchronized EncounterStats markBossHit()
-	{
-		return active ? bossJoins(hits.size() - 1) : null;
 	}
 
 	/**
@@ -247,14 +224,13 @@ public class CombatTracker
 	}
 
 	/**
-	 * Records damage over time if the local player has attacked the creature. It never starts an
-	 * encounter or keeps one open.
-	 *
-	 * @param unsharedOnly also require that nobody else has been seen hitting the creature
+	 * Records damage over time if the local player has attacked the creature and nobody else has
+	 * been seen hitting it, as the game does not say who applied it. It never starts an encounter or
+	 * keeps one open.
 	 */
-	public synchronized void addDot(DotHit dot, Object creature, boolean unsharedOnly)
+	public synchronized void addDot(DotHit dot, Object creature)
 	{
-		if (active && attacked.containsKey(creature) && !(unsharedOnly && shared.contains(creature)))
+		if (active && attacked.containsKey(creature) && !shared.contains(creature))
 		{
 			dots.add(dot);
 			changed();
@@ -288,12 +264,6 @@ public class CombatTracker
 		attacked.clear();
 		bosses.clear();
 		shared.clear();
-	}
-
-	/** Closes the encounter if it has been idle too long. Returns it if this call closed it. */
-	public synchronized EncounterStats expire(long now, long idleTimeoutMs)
-	{
-		return expire(now, idleTimeoutMs, boss -> false);
 	}
 
 	/**
@@ -473,17 +443,13 @@ public class CombatTracker
 			return null;
 		}
 		bossFight = true;
-		List<Hit> before = new ArrayList<>(hits.subList(0, index));
-		long finalHitTime = before.stream()
-			.filter(h -> h.source != HitSource.UNATTRIBUTED)
-			.mapToLong(h -> h.time)
-			.max()
-			.orElse(Long.MIN_VALUE);
-		if (finalHitTime == Long.MIN_VALUE)
+		if (index == 0)
 		{
 			changed();
 			return null;
 		}
+		List<Hit> before = new ArrayList<>(hits.subList(0, index));
+		long finalHitTime = before.get(before.size() - 1).time;
 
 		long splitTime = hits.get(index).time;
 		List<DotHit> dotsBefore = dots.stream().filter(d -> d.time < splitTime).collect(Collectors.toList());
@@ -513,11 +479,6 @@ public class CombatTracker
 		return resources.stream()
 			.filter(use -> use.time >= from && use.time <= to)
 			.collect(Collectors.toList());
-	}
-
-	private boolean isEngaged(String target)
-	{
-		return hits.stream().anyMatch(h -> h.source != HitSource.UNATTRIBUTED && h.target.equals(target));
 	}
 
 	private void trim()

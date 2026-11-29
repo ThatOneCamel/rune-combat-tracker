@@ -29,7 +29,7 @@ public class ResourceTrackingTest
 
 	private void hit(long time)
 	{
-		tracker.addHit(new Hit(time, "Me", "Zulrah", 10, HitSource.SELF));
+		tracker.addHit(new Hit(time, "Me", "Zulrah", 10));
 	}
 
 	private static Map<Integer, Integer> stacks(int... idsAndCounts)
@@ -104,7 +104,7 @@ public class ResourceTrackingTest
 		tracker.addResource(ResourceUse.prayerRestored(9000, 20));
 
 		assertEquals(0, tracker.current().durationMs);
-		assertTrue(tracker.expire(17_000, 15_000) != null);
+		assertTrue(tracker.expire(17_000, 15_000, held -> false) != null);
 	}
 
 	@Test

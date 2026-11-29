@@ -1,12 +1,9 @@
 package com.runecombattracker.ui;
 
-import com.runecombattracker.Features;
 import com.runecombattracker.tracking.DotStats;
 import com.runecombattracker.tracking.EncounterStats;
 import com.runecombattracker.tracking.PlayerStats;
-import com.runecombattracker.tracking.PrayerUptime;
 import com.runecombattracker.tracking.ResourceStats;
-import com.runecombattracker.tracking.TargetStats;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -16,16 +13,12 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import net.runelite.client.ui.FontManager;
 
 /**
- * Draws the meter: a slim Encounter bar and a row of player
- * cells, each with a damage bar, plus a detail card for whatever is under the mouse. Does not
+ * Draws the meter: a slim Encounter bar over a player
+ * cell with a damage bar, plus a detail card for whatever is under the mouse. Does not
  * need a running game, so it can be drawn onto any image.
  */
 public class MeterRenderer
@@ -45,7 +38,6 @@ public class MeterRenderer
 	private static final int DETAIL_ROW = 16;
 	/** The detail card stops shrinking here, to stay readable on a small meter. */
 	private static final double MIN_DETAIL_SCALE = 0.8;
-	private static final String SELF_ALIAS = "YOU";
 
 	private static final Color TIMER = new Color(0x64B5F6);
 	private static final Color TEXT = Color.WHITE;
@@ -58,19 +50,12 @@ public class MeterRenderer
 	private static final Color RESOURCE_GROUP = new Color(0xFFCA28);
 	private static final Color ZERO_SEGMENT = new Color(0x616161);
 	private static final Color MAX_SEGMENT = new Color(0xFFCA28);
-	private static final Color UNATTRIBUTED_BAR = new Color(0x555555);
-	/** Bar colours for other players. */
-	private static final Color[] PARTY_BARS = {
-		new Color(0x3F51B5), new Color(0x2E7D32), new Color(0xFF9800), new Color(0x7E57C2),
-		new Color(0x0097A7), new Color(0x991717), new Color(0x9E9D24), new Color(0x795548),
-	};
-
 	private static final String SMOOTH_FAMILY = "Segoe UI";
 
 	/** Which pieces to draw. */
 	public enum Part
 	{
-		ALL, ENCOUNTER_BAR, PLAYERS
+		ALL, ENCOUNTER_BAR, PLAYER
 	}
 
 	/** How the meter should look. The defaults are those of the plugin's settings. */
@@ -79,12 +64,10 @@ public class MeterRenderer
 		public Part part = Part.ALL;
 		/** The current time, which an open fight's clock runs to. Zero holds it at the last hit. */
 		public long now;
-		public MeterLayout layout = MeterLayout.HORIZONTAL;
 		public MeterAlignment alignment = MeterAlignment.CENTER;
 		public MeterFont font = MeterFont.RUNESCAPE;
 		public int scalePercent = 100;
 		public int cellWidth = 124;
-		public int maxPlayers = 8;
 		public int backgroundOpacityPercent = 55;
 		public Color selfColor = new Color(0xE91E63);
 		public boolean showSelfMarker;
@@ -94,15 +77,15 @@ public class MeterRenderer
 		public boolean showEncounterBar = true;
 		public boolean showEncounterTarget = true;
 		public boolean showEncounterDps = true;
-		public boolean showEncounterRank = true;
-		/** Height of the player cells, on top of the overall scale. */
+		/** Height of the player cell, on top of the overall scale. */
 		public int barHeightPercent = 100;
-		/** Size of the text in the player cells, on top of the overall scale. */
+		/** Size of the text in the player cell, on top of the overall scale. */
 		public int textSizePercent = 100;
 		public boolean compactEncounterBar;
 		public boolean showPlayerBars = true;
 		public boolean compactPlayers;
-		public boolean showSelfAsYou;
+		/** Shown in place of the username, unless blank. */
+		public String displayName = "";
 		public CellStat leftStat = CellStat.MAX_HIT;
 		public CellStat rightStat = CellStat.SWINGS;
 
@@ -116,9 +99,10 @@ public class MeterRenderer
 			return backgroundOpacityPercent * 255 / 100;
 		}
 
-		private String nameOf(PlayerStats player)
+		String nameOf(PlayerStats player)
 		{
-			return showSelfAsYou && player.isSelf() ? SELF_ALIAS : player.name;
+			String custom = DisplayName.clean(displayName);
+			return custom.isEmpty() ? player.name : custom;
 		}
 	}
 
@@ -197,11 +181,11 @@ public class MeterRenderer
 		}
 	}
 
-	/** The measurements shared by every player cell. */
+	/** The player cell's measurements. */
 	private static final class CellShape
 	{
 		int width;
-		/** Zero in compact cells, where the name sits on the bar. */
+		/** Zero in a compact cell, where the name sits on the bar. */
 		int nameHeight;
 		int barHeight;
 		/** Zero when both corners are empty. */
@@ -219,17 +203,16 @@ public class MeterRenderer
 		public final Dimension size;
 		/** Empty if the Encounter bar was not drawn. */
 		public final Rectangle encounterBar;
-		public final List<Rectangle> cells;
-		final List<PlayerStats> shown;
+		/** The player cell. Empty if it was not drawn. */
+		public final Rectangle playerBar;
 		private final Style style;
 
-		private Frame(Dimension size, Rectangle encounterBar, List<Rectangle> cells, List<PlayerStats> shown, Style style)
+		private Frame(Dimension size, Rectangle encounterBar, Rectangle playerBar, Style style)
 		{
 			this.style = style;
 			this.size = size;
 			this.encounterBar = encounterBar;
-			this.cells = cells;
-			this.shown = shown;
+			this.playerBar = playerBar;
 		}
 	}
 
@@ -269,43 +252,38 @@ public class MeterRenderer
 		Sizes sizes = new Sizes(style.font, style.scalePercent / 100.0, 100);
 		Sizes cellSizes = new Sizes(style.font, style.scalePercent / 100.0, style.textSizePercent);
 		Graphics2D g = prepare(graphics, sizes);
-		boolean horizontal = style.layout == MeterLayout.HORIZONTAL;
-		boolean withEncounterBar = style.part != Part.PLAYERS && style.showEncounterBar;
-		List<PlayerStats> shown = style.part == Part.ENCOUNTER_BAR || !style.showPlayerBars
-			? Collections.emptyList()
-			: visiblePlayers(encounter, style.maxPlayers);
+		boolean withEncounterBar = style.part != Part.PLAYER && style.showEncounterBar;
+		boolean withPlayer = style.part != Part.ENCOUNTER_BAR && style.showPlayerBars;
 
-		CellShape shape = cellShape(g, shown, style, cellSizes);
+		CellShape shape = cellShape(g, encounter.player, style, cellSizes);
 		if (style.part == Part.ALL && style.showEncounterBar && style.compactEncounterBar)
 		{
 			shape.width = Math.max(shape.width, compactEncounterBarWidth(g, encounter, style, sizes));
 		}
-		int count = shown.size();
-		int cellsWidth = count == 0 ? 0
-			: horizontal ? count * shape.width + (count - 1) * sizes.gap : shape.width;
+		int cellWidth = withPlayer ? shape.width : 0;
 
 		int encounterWidth = 0;
 		int encounterHeight = 0;
 		if (withEncounterBar)
 		{
-			encounterHeight = sizes.row(g, style.compactEncounterBar ? COMPACT_ENCOUNTER_BAR_HEIGHT : ENCOUNTER_BAR_HEIGHT, sizes.small);
+			encounterHeight = sizes.row(g,
+				style.compactEncounterBar ? COMPACT_ENCOUNTER_BAR_HEIGHT : ENCOUNTER_BAR_HEIGHT, sizes.small);
 			if (style.compactEncounterBar)
 			{
-				// Attached, a compact bar is as wide as a player cell. Every cell is the same width.
-				encounterWidth = style.part == Part.ALL && count > 0
+				// Attached, a compact bar is as wide as the player cell.
+				encounterWidth = style.part == Part.ALL && withPlayer
 					? shape.width
 					: compactEncounterBarWidth(g, encounter, style, sizes);
 			}
 			else
 			{
-				// On its own the full bar keeps one width. Attached, it also covers all the cells.
-				encounterWidth = Math.max(cellsWidth,
-					horizontal || !style.showPlayerBars ? sizes.px(ENCOUNTER_BAR_WIDTH) : shape.width);
+				encounterWidth = Math.max(cellWidth, sizes.px(ENCOUNTER_BAR_WIDTH));
 			}
 		}
 
-		int width = Math.max(encounterWidth, cellsWidth);
-		Rectangle encounterBar = new Rectangle(style.alignment.offset(width, encounterWidth), 0, encounterWidth, encounterHeight);
+		int width = Math.max(encounterWidth, cellWidth);
+		Rectangle encounterBar = new Rectangle(style.alignment.offset(width, encounterWidth), 0,
+			encounterWidth, encounterHeight);
 		if (withEncounterBar)
 		{
 			if (style.compactEncounterBar)
@@ -318,26 +296,20 @@ public class MeterRenderer
 			}
 		}
 
-		int left = style.alignment.offset(width, cellsWidth);
-		int top = withEncounterBar ? encounterHeight + sizes.gap : 0;
-		double topDps = shown.stream().mapToDouble(PlayerStats::getDps).max().orElse(0);
-		List<Rectangle> cells = new ArrayList<>();
-		for (int i = 0; i < count; i++)
+		Rectangle playerBar = new Rectangle();
+		if (withPlayer)
 		{
-			Rectangle cell = new Rectangle(
-				horizontal ? left + i * (shape.width + sizes.gap) : left,
-				top + (horizontal ? 0 : i * (shape.height() + sizes.gap)),
-				shape.width, shape.height());
-			cells.add(cell);
-			drawCell(g, shown.get(i), cell, shape, topDps, style, cellSizes);
+			playerBar = new Rectangle(style.alignment.offset(width, cellWidth),
+				withEncounterBar ? encounterHeight + sizes.gap : 0, shape.width, shape.height());
+			drawCell(g, encounter.player, playerBar, shape, style, cellSizes);
 		}
 
-		int bottom = cells.isEmpty() ? encounterHeight : cells.get(count - 1).y + shape.height();
+		int bottom = withPlayer ? playerBar.y + playerBar.height : encounterHeight;
 		g.dispose();
-		return new Frame(new Dimension(width, bottom), encounterBar, cells, shown, style);
+		return new Frame(new Dimension(width, bottom), encounterBar, playerBar, style);
 	}
 
-	private static CellShape cellShape(Graphics2D g, List<PlayerStats> shown, Style style, Sizes sizes)
+	private static CellShape cellShape(Graphics2D g, PlayerStats player, Style style, Sizes sizes)
 	{
 		CellShape shape = new CellShape();
 		boolean hasStats = style.leftStat != CellStat.NONE || style.rightStat != CellStat.NONE;
@@ -360,11 +332,10 @@ public class MeterRenderer
 			+ sizes.padding * 3;
 		if (style.compactPlayers)
 		{
-			// The name shares the bar with the DPS, so widen enough to show every name in full.
+			// The name shares the bar with the DPS, so widen enough to show it in full.
 			int dps = g.getFontMetrics(sizes.big).stringWidth("00.00");
-			FontMetrics names = g.getFontMetrics(sizes.name);
-			int longest = shown.stream().mapToInt(p -> names.stringWidth(style.nameOf(p))).max().orElse(0);
-			narrowest = Math.max(narrowest, dps + longest + sizes.padding * 3);
+			int name = g.getFontMetrics(sizes.name).stringWidth(style.nameOf(player));
+			narrowest = Math.max(narrowest, dps + name + sizes.padding * 3);
 		}
 		shape.width = Math.max(sizes.px(style.cellWidth), narrowest);
 		return shape;
@@ -400,17 +371,10 @@ public class MeterRenderer
 			anchor = new Rectangle(mouse.x - cardWidth / 2, frame.encounterBar.y, cardWidth, frame.encounterBar.height);
 			rows = encounterRows(encounter, style);
 		}
-		else
+		else if (frame.playerBar.contains(mouse))
 		{
-			for (int i = 0; i < frame.cells.size(); i++)
-			{
-				if (frame.cells.get(i).contains(mouse))
-				{
-					anchor = frame.cells.get(i);
-					rows = playerRows(encounter, frame.shown.get(i));
-					break;
-				}
-			}
+			anchor = frame.playerBar;
+			rows = playerRows(encounter);
 		}
 		if (rows == null)
 		{
@@ -489,18 +453,7 @@ public class MeterRenderer
 		text(g, timer, r.x + pad, baseline, encounter.active ? TIMER : MUTED);
 		int titleX = r.x + pad + g.getFontMetrics().stringWidth(timer) + pad + 2;
 
-		List<String> parts = new ArrayList<>();
-		long ranked = encounter.players.stream().filter(p -> !p.isUnattributed()).count();
-		int rank = selfRank(encounter);
-		if (style.showEncounterRank && rank > 0 && ranked > 1 && r.width >= 200)
-		{
-			parts.add(rank + "/" + ranked);
-		}
-		if (style.showEncounterDps)
-		{
-			parts.add(Format.dps(encounter.dps) + " DPS");
-		}
-		String info = String.join("  |  ", parts);
+		String info = style.showEncounterDps ? Format.dps(encounter.dps) + " DPS" : "";
 		int infoWidth = g.getFontMetrics().stringWidth(info);
 		// A narrow bar has no room for everything, and the timer matters most.
 		int infoX = r.x + r.width - infoWidth - pad;
@@ -560,7 +513,7 @@ public class MeterRenderer
 	}
 
 	private static void drawCell(Graphics2D g, PlayerStats player, Rectangle cell, CellShape shape,
-		double topDps, Style style, Sizes sizes)
+		Style style, Sizes sizes)
 	{
 		int barY = cell.y + shape.nameHeight;
 		int pad = sizes.padding;
@@ -570,8 +523,8 @@ public class MeterRenderer
 		g.setColor(new Color(17, 17, 17, style.backgroundAlpha()));
 		g.fillRect(cell.x, barY, cell.width, shape.barHeight + shape.statsHeight);
 
-		Color bar = barColor(player, style);
-		int fill = topDps <= 0 ? 0 : (int) Math.round(cell.width * Math.min(1, player.getDps() / topDps));
+		Color bar = style.selfColor;
+		int fill = player.getDps() > 0 ? cell.width : 0;
 		g.setColor(new Color(bar.getRed(), bar.getGreen(), bar.getBlue(), 220));
 		g.fillRect(cell.x, barY, fill, shape.barHeight);
 
@@ -583,12 +536,12 @@ public class MeterRenderer
 			// One max hit in a long fight would otherwise be too short to see.
 			int length = Math.max(3, (int) Math.round(cell.width * player.getMaxRollRate()));
 			g.setColor(style.maxHitBarColor);
-			// Compact cells have nothing above the bar, so there the line runs along its top edge.
+			// A compact cell has nothing above the bar, so there the line runs along its top edge.
 			int lineY = shape.nameHeight == 0 ? barY : barY - thickness;
 			g.fillRect(cell.x, lineY, length, thickness);
 		}
 
-		if (style.showSelfMarker && player.isSelf())
+		if (style.showSelfMarker)
 		{
 			g.setColor(style.selfMarkerColor);
 			g.fillRect(cell.x, cell.y + cell.height - 2, cell.width, 2);
@@ -670,19 +623,11 @@ public class MeterRenderer
 		text(g, value, suffixX - g.getFontMetrics().stringWidth(value), baseline, TEXT);
 	}
 
-	/**
-	 * Damage over time has no owner, so it only goes on a player's card when the local player is
-	 * the only one in the encounter.
-	 */
-	static boolean isSoloWithDot(EncounterStats encounter, PlayerStats player)
+	private static List<Row> playerRows(EncounterStats encounter)
 	{
-		return encounter.dot.total > 0 && encounter.players.size() == 1 && player.isSelf();
-	}
-
-	private static List<Row> playerRows(EncounterStats encounter, PlayerStats player)
-	{
+		PlayerStats player = encounter.player;
 		List<Row> rows = new ArrayList<>();
-		boolean withDot = isSoloWithDot(encounter, player);
+		boolean withDot = encounter.dot.total > 0;
 		rows.add(new Row(DAMAGE_GROUP, "DPS", Format.dps(player.getDps())));
 		if (withDot)
 		{
@@ -692,10 +637,6 @@ public class MeterRenderer
 		}
 		rows.add(new Row(DAMAGE_GROUP, "Last 60s", Format.dps(player.getRecentDps())));
 		rows.add(new Row(DAMAGE_GROUP, "Damage", Format.number(player.getDamage())));
-		if (Features.MULTIPLAYER && !player.isUnattributed())
-		{
-			rows.add(new Row(DAMAGE_GROUP, "Share", Format.percent(player.getShare())));
-		}
 		rows.add(Row.divider());
 
 		int swings = player.getSwings();
@@ -749,28 +690,6 @@ public class MeterRenderer
 		}
 	}
 
-	/** Adds nothing if no recognised attack was made. */
-	private static void addUptimeRows(List<Row> rows, PrayerUptime uptime)
-	{
-		if (uptime.isEmpty())
-		{
-			return;
-		}
-		rows.add(Row.divider());
-		rows.add(new Row(RESOURCE_GROUP, "Prayer uptime", uptimeText(uptime.total)));
-		// With one style the breakdown would only repeat the total.
-		if (uptime.byStyle.size() > 1)
-		{
-			uptime.byStyle.forEach((style, count) ->
-				rows.add(new Row(RESOURCE_GROUP, "  " + style, uptimeText(count))));
-		}
-	}
-
-	private static String uptimeText(PrayerUptime.Count count)
-	{
-		return Format.percent(count.getRate()) + " (" + count.getPrayed() + "/" + count.getAttacks() + ")";
-	}
-
 	/** The local player's spending. Adds nothing if there was none. */
 	private static void addResourceRows(List<Row> rows, ResourceStats resources)
 	{
@@ -799,73 +718,15 @@ public class MeterRenderer
 		rows.add(new Row(DAMAGE_GROUP, "Fight time", style.fightTime(encounter)));
 		rows.add(new Row(DAMAGE_GROUP, "Total damage", Format.number(encounter.totalDamage)));
 		rows.add(new Row(DAMAGE_GROUP, "Total DPS", Format.dps(encounter.dps)));
-		PlayerStats best = encounter.player(encounter.maxHitPlayer);
-		// Alone, there is no question whose hit it was.
-		rows.add(new Row(DAMAGE_GROUP,
-			Features.MULTIPLAYER && best != null ? "Top - " + style.nameOf(best) : "Highest hit",
-			Integer.toString(encounter.maxHit)));
+		rows.add(new Row(DAMAGE_GROUP, "Highest hit", Integer.toString(encounter.maxHit)));
 		addShieldRows(rows, encounter.shieldDamage);
 		addDotRows(rows, encounter.dot);
-		addUptimeRows(rows, encounter.uptime);
 		addResourceRows(rows, encounter.resources);
 		rows.add(Row.divider());
 
-		Map<String, Integer> targets = new HashMap<>();
-		for (PlayerStats player : encounter.players)
-		{
-			if (!player.isUnattributed())
-			{
-				for (TargetStats target : player.getTargets())
-				{
-					targets.merge(target.name, target.getDamage(), Integer::sum);
-				}
-			}
-		}
-		targets.entrySet().stream()
-			.sorted(Map.Entry.comparingByValue(Comparator.reverseOrder()))
-			.limit(6)
-			.forEach(t -> rows.add(new Row(TARGET_GROUP, t.getKey(), Format.number(t.getValue()))));
+		encounter.player.getTargets().stream().limit(6)
+			.forEach(t -> rows.add(new Row(TARGET_GROUP, t.name, Format.number(t.getDamage()))));
 		return rows;
-	}
-
-	/** The top players by damage, always keeping the local player. */
-	static List<PlayerStats> visiblePlayers(EncounterStats encounter, int limit)
-	{
-		List<PlayerStats> all = encounter.players;
-		if (all.size() <= limit)
-		{
-			return all;
-		}
-		List<PlayerStats> shown = new ArrayList<>(all.subList(0, limit));
-		if (shown.stream().noneMatch(PlayerStats::isSelf))
-		{
-			all.stream().filter(PlayerStats::isSelf).findFirst()
-				.ifPresent(self -> shown.set(limit - 1, self));
-		}
-		return shown;
-	}
-
-	private static int selfRank(EncounterStats encounter)
-	{
-		for (int i = 0; i < encounter.players.size(); i++)
-		{
-			if (encounter.players.get(i).isSelf())
-			{
-				return i + 1;
-			}
-		}
-		return 0;
-	}
-
-	private static Color barColor(PlayerStats player, Style style)
-	{
-		if (player.isSelf())
-		{
-			return style.selfColor;
-		}
-		return player.isUnattributed()
-			? UNATTRIBUTED_BAR
-			: PARTY_BARS[Math.floorMod(player.name.hashCode(), PARTY_BARS.length)];
 	}
 
 	private static void drawSegments(Graphics2D g, double[] fractions, Color group, int x, int y, int width, int height)

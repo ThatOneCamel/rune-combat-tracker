@@ -6,9 +6,14 @@ breaks down each fight.
 ## Features
 
 - **Overlay:** fight time, DPS, highest hit and swings at a glance. Hover for more detail.
+  - Tweak the overlay to your liking, customize the color, sizing, what details are displayed etc.
 - **Side panel:** your recent fights, with full stats, a DPS-over-time graph, and recent hits.
 - **Extra tracking:** poison, venom and burn damage, prayer points and ammunition.
 - **Fight logs:** optionally saved on your computer.
+
+![The overlay: the Encounter bar above the player bar](docs/images/overlay.png)
+
+![Details shown when hovering over the player bar](docs/images/overlay-hover-details.png)
 
 ## Using the overlay
 
@@ -23,7 +28,7 @@ In the settings you can:
 
 - Hide, compact or detach the **Encounter bar**, and choose what it shows.
 - Hide or compact your **player bar**, and change its size, colour and the stats in its bottom corners.
-- Change the font, layout, alignment and opacity.
+- Change the font, alignment and opacity.
 - Keep the overlay always visible, or hide it after a fight and while menus are open.
 
 ## Side panel
@@ -42,7 +47,7 @@ settings.
 
 By default, only boss fights are listed in the side panel and, if saving is on, logged. Other fights still show on the
 overlay. Turn off **Sidebar and logs: bosses only** to include them all. If a boss is not
-recognised, add its name to **Bosses: your own list**.
+recognised, add its name to **Additional bosses to track**.
 
 ## How the numbers work
 

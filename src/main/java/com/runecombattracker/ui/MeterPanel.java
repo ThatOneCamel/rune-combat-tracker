@@ -1,11 +1,9 @@
 package com.runecombattracker.ui;
 
-import com.runecombattracker.Features;
 import com.runecombattracker.tracking.DotStats;
 import com.runecombattracker.tracking.EncounterStats;
 import com.runecombattracker.tracking.Hit;
 import com.runecombattracker.tracking.PlayerStats;
-import com.runecombattracker.tracking.PrayerUptime;
 import com.runecombattracker.tracking.ResourceStats;
 import com.runecombattracker.tracking.TargetStats;
 import java.awt.BorderLayout;
@@ -31,7 +29,6 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTable;
-import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
@@ -44,7 +41,7 @@ import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.PluginPanel;
 
-/** The side panel: pick a fight, then drill into one player. All methods run on the Swing thread. */
+/** The side panel: pick a fight to see its breakdown. All methods run on the Swing thread. */
 public class MeterPanel extends PluginPanel
 {
 	public interface Actions
@@ -78,8 +75,6 @@ public class MeterPanel extends PluginPanel
 	private final JLabel dotDps = new JLabel();
 	private final DefaultTableModel dotSources = model("Target", "Type", "Dmg", "Hits");
 
-	private final JPanel uptimeSection = column();
-	private final DefaultTableModel uptimeRows = model("Your attacks", "Prayed", "%");
 	private final JPanel resourceSection = column();
 	private final JLabel prayerLost = new JLabel();
 	private final JLabel prayerRate = new JLabel();
@@ -87,14 +82,10 @@ public class MeterPanel extends PluginPanel
 	private final DefaultTableModel ammo = model("Ammunition", "Used");
 	private JPanel ammoTable;
 
-	private final DefaultTableModel players = model("Player", "DPS", "Top", "Sw", "%");
-	private final JTable playerTable = table(players, 0, 34, 28, 28, 38);
-
 	private final JLabel playerHeading = heading("");
 	private final JLabel dps = new JLabel();
 	private final JLabel recentDps = new JLabel();
 	private final JLabel damage = new JLabel();
-	private final JLabel share = new JLabel();
 	private final JLabel maxHit = new JLabel();
 	private final JLabel maxHitTarget = new JLabel();
 	private final JLabel swings = new JLabel();
@@ -110,8 +101,6 @@ public class MeterPanel extends PluginPanel
 	private List<EncounterStats> encounters = Collections.emptyList();
 	/** Null follows the newest fight. */
 	private Long pinnedFight;
-	/** Null follows the local player. */
-	private String pinnedPlayer;
 	private boolean updating;
 	/** An update held back while the fight list is open, so it does not shift under the mouse. */
 	private Runnable pending;
@@ -184,14 +173,6 @@ public class MeterPanel extends PluginPanel
 		dotSection.setAlignmentX(Component.LEFT_ALIGNMENT);
 		content.add(dotSection);
 
-		JLabel uptimeHeading = heading("Prayer uptime (beta)");
-		uptimeHeading.setToolTipText("<html>Your attacks made with an offensive prayer for their style.<br>"
-			+ "Only crossbows and the Twinflame staff are recognised so far.</html>");
-		stack(uptimeSection, uptimeHeading);
-		stack(uptimeSection, withHeader(table(uptimeRows, 0, 54, 40)));
-		uptimeSection.setAlignmentX(Component.LEFT_ALIGNMENT);
-		content.add(uptimeSection);
-
 		JLabel resourceHeading = heading("Your resources");
 		String resourceHelp = "<html>Prayer lost includes any drained by monsters.<br>"
 			+ "Ammunition picked back up is not subtracted.</html>";
@@ -208,24 +189,11 @@ public class MeterPanel extends PluginPanel
 		resourceSection.setAlignmentX(Component.LEFT_ALIGNMENT);
 		content.add(resourceSection);
 
-		playerTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-		playerTable.setRowSelectionAllowed(true);
-		// A list of players is only worth the room when there can be more than one.
-		if (Features.MULTIPLAYER)
-		{
-			stack(content, heading("Players"));
-			stack(content, withHeader(playerTable));
-		}
-
 		stack(content, playerHeading);
 		JPanel detail = grid();
 		stat(detail, "DPS", dps);
 		stat(detail, "Last 60s", recentDps);
 		stat(detail, "Damage", damage);
-		if (Features.MULTIPLAYER)
-		{
-			stat(detail, "Share", share);
-		}
 		stat(detail, "Highest hit", maxHit);
 		stat(detail, "Highest hit on", maxHitTarget);
 		stat(detail, "Max hits rolled", maxRolls);
@@ -276,18 +244,6 @@ public class MeterPanel extends PluginPanel
 			{
 			}
 		});
-		playerTable.getSelectionModel().addListSelectionListener(e ->
-		{
-			int row = playerTable.getSelectedRow();
-			EncounterStats encounter = selectedFight();
-			if (!updating && !e.getValueIsAdjusting() && row >= 0 && encounter != null)
-			{
-				PlayerStats player = encounter.players.get(row);
-				pinnedPlayer = player.isSelf() ? null : player.name;
-				showSelected();
-			}
-		});
-
 		update(Collections.emptyList(), null, true);
 	}
 
@@ -386,51 +342,14 @@ public class MeterPanel extends PluginPanel
 		fightDps.setText(Format.dps(encounter.dps));
 		fightDamage.setText(Format.number(encounter.totalDamage));
 		fightMax.setText(Integer.toString(encounter.maxHit));
-		fightMax.setToolTipText(encounter.maxHitPlayer);
 		shieldSection.setVisible(encounter.shieldDamage > 0);
 		shieldDamage.setText(Format.number(encounter.shieldDamage));
 		showDot(encounter.dot);
-		showUptime(encounter.uptime);
 		showResources(encounter.resources);
 
-		PlayerStats selected = pinnedPlayer == null ? null : encounter.player(pinnedPlayer);
-		if (selected == null)
-		{
-			selected = encounter.players.stream().filter(PlayerStats::isSelf).findFirst()
-				.orElse(encounter.players.get(0));
-		}
-
-		updating = true;
-		players.setRowCount(0);
-		for (PlayerStats p : encounter.players)
-		{
-			players.addRow(new Object[]{p.name, Format.decimal(p.getDps()), p.getMaxHit(), p.getSwings(),
-				p.isUnattributed() ? "-" : Format.percent(p.getShare())});
-		}
-		int row = encounter.players.indexOf(selected);
-		playerTable.setRowSelectionInterval(row, row);
-		updating = false;
-
-		showPlayer(encounter, selected);
+		showPlayer(encounter, encounter.player);
 		revalidate();
 		repaint();
-	}
-
-	private void showUptime(PrayerUptime uptime)
-	{
-		uptimeSection.setVisible(!uptime.isEmpty());
-		uptimeRows.setRowCount(0);
-		uptime.byStyle.forEach((style, count) -> addUptimeRow(style.toString(), count));
-		if (uptime.byStyle.size() > 1)
-		{
-			addUptimeRow("All", uptime.total);
-		}
-	}
-
-	private void addUptimeRow(String label, PrayerUptime.Count count)
-	{
-		uptimeRows.addRow(new Object[]{label, count.getPrayed() + "/" + count.getAttacks(),
-			Format.percent(count.getRate())});
 	}
 
 	private void showResources(ResourceStats resources)
@@ -464,7 +383,6 @@ public class MeterPanel extends PluginPanel
 		dps.setText(Format.dps(player.getDps()));
 		recentDps.setText(Format.dps(player.getRecentDps()));
 		damage.setText(Format.number(player.getDamage()));
-		share.setText(player.isUnattributed() ? "-" : Format.percent(player.getShare()));
 		maxHit.setText(Integer.toString(player.getMaxHit()));
 		maxHitTarget.setText(player.getMaxHit() == 0 ? "-" : player.getMaxHitTarget());
 		maxHitTarget.setToolTipText(maxHitTarget.getText());

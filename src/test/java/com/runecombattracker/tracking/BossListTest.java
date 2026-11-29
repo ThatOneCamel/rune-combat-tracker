@@ -41,8 +41,8 @@ public class BossListTest
 		{
 			CombatTracker tracker = new CombatTracker();
 			// An add taking more damage does not take the name.
-			tracker.addHit(new Hit(1000, "Me", titan, 5, HitSource.SELF));
-			tracker.addHit(new Hit(2000, "Me", "Elemental", 50, HitSource.SELF));
+			tracker.addHit(new Hit(1000, "Me", titan, 5));
+			tracker.addHit(new Hit(2000, "Me", "Elemental", 50));
 
 			assertEquals("Royal Titans", tracker.current().title);
 			assertEquals("Royal Titans", tracker.end(3000).title);
@@ -53,19 +53,19 @@ public class BossListTest
 	public void bothTitansKeepTheirOwnDamage()
 	{
 		CombatTracker tracker = new CombatTracker();
-		tracker.addHit(new Hit(1000, "Me", "Branda the Fire Queen", 19, HitSource.SELF));
-		tracker.addHit(new Hit(2000, "Me", "Eldric the Ice King", 46, HitSource.SELF));
+		tracker.addHit(new Hit(1000, "Me", "Branda the Fire Queen", 19));
+		tracker.addHit(new Hit(2000, "Me", "Eldric the Ice King", 46));
 
 		assertEquals("Royal Titans", tracker.current().title);
-		assertEquals("Eldric the Ice King", tracker.current().player("Me").getTargets().get(0).name);
-		assertEquals(19, tracker.current().player("Me").getTargets().get(1).getDamage());
+		assertEquals("Eldric the Ice King", tracker.current().player.getTargets().get(0).name);
+		assertEquals(19, tracker.current().player.getTargets().get(1).getDamage());
 	}
 
 	@Test
 	public void otherFightsKeepTheirTargetsName()
 	{
 		CombatTracker tracker = new CombatTracker();
-		tracker.addHit(new Hit(1000, "Me", "Vorkath", 5, HitSource.SELF));
+		tracker.addHit(new Hit(1000, "Me", "Vorkath", 5));
 
 		assertEquals("Vorkath", tracker.current().title);
 	}

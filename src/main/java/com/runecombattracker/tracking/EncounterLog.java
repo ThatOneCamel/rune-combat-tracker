@@ -10,7 +10,6 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.runelite.client.util.Filepath;
@@ -61,11 +60,10 @@ public class EncounterLog
 		final double durationSeconds;
 		final int totalDamage;
 		final double dps;
-		final List<PlayerRecord> players = new ArrayList<>();
+		final PlayerRecord player;
 		final int prayerLost;
 		final int prayerRestored;
 		final Map<String, Integer> ammoUsed;
-		final Map<String, UptimeRecord> prayerUptime = new LinkedHashMap<>();
 		final int shieldDamage;
 		final int dotDamage;
 		final List<DotRecord> dotHits = new ArrayList<>();
@@ -81,25 +79,19 @@ public class EncounterLog
 			prayerLost = e.resources.prayerLost;
 			prayerRestored = e.resources.prayerRestored;
 			ammoUsed = e.resources.ammo;
-			e.uptime.byStyle.forEach((style, count) ->
-				prayerUptime.put(style.name(), new UptimeRecord(count)));
 			shieldDamage = e.shieldDamage;
 			dotDamage = e.dot.total;
 			for (DotHit dot : e.dot.hits)
 			{
 				dotHits.add(new DotRecord((dot.time - e.startTime) / 1000.0, dot));
 			}
-			for (PlayerStats p : e.players)
-			{
-				players.add(new PlayerRecord(p, e.startTime));
-			}
+			player = new PlayerRecord(e.player, e.startTime);
 		}
 	}
 
 	private static final class PlayerRecord
 	{
 		final String name;
-		final String source;
 		final int damage;
 		final double dps;
 		final int maxHit;
@@ -111,7 +103,6 @@ public class EncounterLog
 		PlayerRecord(PlayerStats p, long start)
 		{
 			name = p.name;
-			source = p.source.name();
 			damage = p.getDamage();
 			dps = round(p.getDps());
 			maxHit = p.getMaxHit();
@@ -138,18 +129,6 @@ public class EncounterLog
 			target = dot.target;
 			type = dot.type.name();
 			amount = dot.amount;
-		}
-	}
-
-	private static final class UptimeRecord
-	{
-		final int prayed;
-		final int attacks;
-
-		UptimeRecord(PrayerUptime.Count count)
-		{
-			prayed = count.getPrayed();
-			attacks = count.getAttacks();
 		}
 	}
 

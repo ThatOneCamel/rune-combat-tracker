@@ -13,7 +13,7 @@ public class FightClockTest
 
 	private void hit(long time, int amount, Object creature)
 	{
-		tracker.addHit(new Hit(time, "Me", creature == boss ? "Vorkath" : "Spawn", amount, HitSource.SELF));
+		tracker.addHit(new Hit(time, "Me", creature == boss ? "Vorkath" : "Spawn", amount));
 		tracker.markAttacked(creature);
 	}
 
@@ -34,7 +34,7 @@ public class FightClockTest
 		hit(20_000, 26, boss);
 		assertEquals(5.0, tracker.current().dps, DELTA);
 		assertEquals(14_000, shownAt(24_000));
-		assertEquals(5.0, tracker.current().player("Me").getDps(), DELTA);
+		assertEquals(5.0, tracker.current().player.getDps(), DELTA);
 	}
 
 	@Test
@@ -42,12 +42,12 @@ public class FightClockTest
 	{
 		hit(10_000, 30, boss);
 
-		EncounterStats finished = tracker.expire(25_000, 15_000);
+		EncounterStats finished = tracker.expire(25_000, 15_000, held -> false);
 
 		assertEquals(15_000, finished.durationMs);
 		assertEquals(15_000, finished.elapsedMs(99_000));
 		assertEquals(2.0, finished.dps, DELTA);
-		assertEquals(2.0, finished.player("Me").getDps(), DELTA);
+		assertEquals(2.0, finished.player.getDps(), DELTA);
 	}
 
 	@Test
@@ -66,7 +66,7 @@ public class FightClockTest
 		tracker.markDied(boss, 40_600);
 
 		assertEquals(30_600, shownAt(50_000));
-		EncounterStats finished = tracker.expire(55_000, 15_000);
+		EncounterStats finished = tracker.expire(55_000, 15_000, held -> false);
 
 		assertEquals(30_600, finished.durationMs);
 		assertEquals(30 / 30.6, finished.dps, DELTA);
@@ -116,7 +116,7 @@ public class FightClockTest
 		tracker.markDied(boss, 20_000);
 
 		assertEquals(10_000, shownAt(50_000));
-		assertEquals(10_000, tracker.expire(35_000, 15_000).durationMs);
+		assertEquals(10_000, tracker.expire(35_000, 15_000, held -> false).durationMs);
 	}
 
 	@Test
@@ -143,7 +143,7 @@ public class FightClockTest
 		tracker.forget(boss);
 
 		assertEquals(20_000, shownAt(30_000));
-		assertEquals(15_000, tracker.expire(25_000, 15_000).durationMs);
+		assertEquals(15_000, tracker.expire(25_000, 15_000, held -> false).durationMs);
 	}
 
 	@Test
@@ -154,7 +154,7 @@ public class FightClockTest
 		tracker.markDied(boss, 16_000);
 		tracker.forget(boss);
 
-		assertEquals(6000, tracker.expire(31_000, 15_000).durationMs);
+		assertEquals(6000, tracker.expire(31_000, 15_000, held -> false).durationMs);
 	}
 
 	@Test

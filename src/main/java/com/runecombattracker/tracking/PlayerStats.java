@@ -7,11 +7,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Totals for one player in one encounter. Read-only once built. */
+/** The local player's totals for one encounter. Read-only once built. */
 public final class PlayerStats
 {
 	public final String name;
-	public final HitSource source;
 
 	private int damage;
 	private int swings;
@@ -22,15 +21,13 @@ public final class PlayerStats
 	private int recentDamage;
 	private double dps;
 	private double recentDps;
-	private double share;
 	private final List<Hit> hits = new ArrayList<>();
 	private final Map<String, TargetStats> targetMap = new LinkedHashMap<>();
 	private List<TargetStats> targets = Collections.emptyList();
 
-	PlayerStats(String name, HitSource source)
+	PlayerStats(String name)
 	{
 		this.name = name;
-		this.source = source;
 	}
 
 	void add(Hit hit, long recentCutoff)
@@ -62,11 +59,10 @@ public final class PlayerStats
 		target.maxHit = Math.max(target.maxHit, hit.amount);
 	}
 
-	void finish(long durationMs, long recentWindowMs, int encounterDamage)
+	void finish(long durationMs, long recentWindowMs)
 	{
 		dps = damage * 1000.0 / durationMs;
 		recentDps = recentDamage * 1000.0 / Math.min(durationMs, recentWindowMs);
-		share = source == HitSource.UNATTRIBUTED || encounterDamage == 0 ? 0 : (double) damage / encounterDamage;
 		List<TargetStats> sorted = new ArrayList<>(targetMap.values());
 		sorted.sort(Comparator.comparingInt(TargetStats::getDamage).reversed());
 		targets = Collections.unmodifiableList(sorted);
@@ -131,22 +127,6 @@ public final class PlayerStats
 	public double getRecentDps()
 	{
 		return recentDps;
-	}
-
-	/** Fraction of the encounter's attributed damage. */
-	public double getShare()
-	{
-		return share;
-	}
-
-	public boolean isSelf()
-	{
-		return source == HitSource.SELF;
-	}
-
-	public boolean isUnattributed()
-	{
-		return source == HitSource.UNATTRIBUTED;
 	}
 
 	public List<Hit> getHits()

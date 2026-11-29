@@ -1,10 +1,7 @@
 package com.runecombattracker.tracking;
 
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -23,7 +20,7 @@ public final class EncounterStats
 	/** The target that took the most damage, or the shared name of a boss made of several. */
 	public final String title;
 	/**
-	 * The fight time that DPS is worked out over. While open it runs from the first attributed hit to
+	 * The fight time that DPS is worked out over. While open it runs from the first hit to
 	 * the last. Once closed it runs to when the fight ended, see {@link CombatTracker#end}.
 	 */
 	public final long durationMs;
@@ -32,26 +29,20 @@ public final class EncounterStats
 	public final int totalDamage;
 	public final double dps;
 	public final int maxHit;
-	public final String maxHitPlayer;
-	/** Highest damage first; the unattributed row, if any, is last. */
-	public final List<PlayerStats> players;
+	public final PlayerStats player;
 	/** Poison, venom and burn. Not part of any other total. */
 	public final DotStats dot;
 	/** What the local player spent. */
 	public final ResourceStats resources;
-	/** The local player's offensive prayer uptime. */
-	public final PrayerUptime uptime;
 	/** Whether a boss was part of it. */
 	public final boolean boss;
 	/** Damage to a boss's shield. Not part of any other total. */
 	public final int shieldDamage;
 
 	private EncounterStats(long id, long startTime, long countedUntil, long clockStoppedAt, boolean active,
-		String title, int totalDamage, int maxHit, String maxHitPlayer, List<PlayerStats> players, DotStats dot,
-		ResourceStats resources, int shieldDamage, PrayerUptime uptime, boolean boss)
+		String title, PlayerStats player, DotStats dot, ResourceStats resources, int shieldDamage, boolean boss)
 	{
 		this.boss = boss;
-		this.uptime = uptime;
 		this.shieldDamage = shieldDamage;
 		this.resources = resources;
 		this.dot = dot;
@@ -61,55 +52,28 @@ public final class EncounterStats
 		this.title = title;
 		this.durationMs = countedUntil - startTime;
 		this.clockStoppedAt = clockStoppedAt;
-		this.totalDamage = totalDamage;
-		this.dps = totalDamage * 1000.0 / Math.max(durationMs, MIN_DURATION_MS);
-		this.maxHit = maxHit;
-		this.maxHitPlayer = maxHitPlayer;
-		this.players = Collections.unmodifiableList(players);
+		this.player = player;
+		this.totalDamage = player.getDamage();
+		this.dps = player.getDps();
+		this.maxHit = player.getMaxHit();
 	}
 
 	/**
 	 * @param countedUntil the end of the fight time
 	 * @param clockStoppedAt for an open encounter, when its clock stopped, or zero while it runs
+	 * @param hits never empty
 	 */
 	static EncounterStats of(long id, long startTime, long countedUntil, long clockStoppedAt, boolean active,
-		List<Hit> hits,
-		List<DotHit> dots, List<ResourceUse> uses, int shieldDamage,
-		boolean boss)
+		List<Hit> hits, List<DotHit> dots, List<ResourceUse> uses, int shieldDamage, boolean boss)
 	{
-		// Once party members report their own hits, those same hits also show up here as
-		// unattributed, so the unattributed row would count them twice.
-		boolean hasParty = hits.stream().anyMatch(h -> h.source == HitSource.PARTY);
-
-		Map<String, PlayerStats> byPlayer = new LinkedHashMap<>();
+		PlayerStats player = new PlayerStats(hits.get(0).player);
 		Map<String, Integer> targetDamage = new HashMap<>();
 		String title = "";
-		int total = 0;
-		int max = 0;
-		String maxPlayer = "";
 		long recentCutoff = countedUntil - RECENT_WINDOW_MS;
 
 		for (Hit hit : hits)
 		{
-			if (hit.source == HitSource.UNATTRIBUTED && hasParty)
-			{
-				continue;
-			}
-
-			byPlayer.computeIfAbsent(hit.player, n -> new PlayerStats(n, hit.source)).add(hit, recentCutoff);
-
-			if (hit.source == HitSource.UNATTRIBUTED)
-			{
-				continue;
-			}
-
-			total += hit.amount;
-			if (hit.amount > max)
-			{
-				max = hit.amount;
-				maxPlayer = hit.player;
-			}
-
+			player.add(hit, recentCutoff);
 			int onTarget = targetDamage.merge(hit.target, hit.amount, Integer::sum);
 			if (title.isEmpty() || onTarget > targetDamage.get(title))
 			{
@@ -118,31 +82,21 @@ public final class EncounterStats
 		}
 
 		long divisor = Math.max(countedUntil - startTime, MIN_DURATION_MS);
-		List<PlayerStats> players = new ArrayList<>(byPlayer.values());
-		for (PlayerStats player : players)
-		{
-			player.finish(divisor, RECENT_WINDOW_MS, total);
-		}
-		players.sort(Comparator.comparing(PlayerStats::isUnattributed)
-			.thenComparing(Comparator.comparingInt(PlayerStats::getDamage).reversed()));
+		player.finish(divisor, RECENT_WINDOW_MS);
 
 		return new EncounterStats(id, startTime, countedUntil, clockStoppedAt, active,
-			BossList.fightName(targetDamage.keySet(), title), total, max, maxPlayer, players,
-			new DotStats(dots, divisor),
-			new ResourceStats(uses, divisor), shieldDamage,
-			new PrayerUptime(uses), boss);
+			BossList.fightName(targetDamage.keySet(), title), player, new DotStats(dots, divisor),
+			new ResourceStats(uses, divisor), shieldDamage, boss);
 	}
 
 	/** An empty meter for when there is no fight to show. */
 	public static EncounterStats idle(String playerName)
 	{
-		PlayerStats player = new PlayerStats(playerName, HitSource.SELF);
-		player.finish(MIN_DURATION_MS, RECENT_WINDOW_MS, 0);
-		List<PlayerStats> players = new ArrayList<>();
-		players.add(player);
-		return new EncounterStats(IDLE_ID, 0, 0, 0, false, "No fight yet", 0, 0, "", players,
+		PlayerStats player = new PlayerStats(playerName);
+		player.finish(MIN_DURATION_MS, RECENT_WINDOW_MS);
+		return new EncounterStats(IDLE_ID, 0, 0, 0, false, "No fight yet", player,
 			new DotStats(Collections.emptyList(), MIN_DURATION_MS),
-			new ResourceStats(Collections.emptyList(), 0), 0, new PrayerUptime(Collections.emptyList()), false);
+			new ResourceStats(Collections.emptyList(), 0), 0, false);
 	}
 
 	/**
@@ -163,17 +117,5 @@ public final class EncounterStats
 	public boolean isIdle()
 	{
 		return id == IDLE_ID;
-	}
-
-	public PlayerStats player(String name)
-	{
-		for (PlayerStats player : players)
-		{
-			if (player.name.equals(name))
-			{
-				return player;
-			}
-		}
-		return null;
 	}
 }

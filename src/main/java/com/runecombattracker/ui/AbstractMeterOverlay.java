@@ -103,7 +103,7 @@ public abstract class AbstractMeterOverlay extends Overlay
 		}
 
 		// RuneLite asks for a new size through the preferred size. Take it as a scale, then clear
-		// it so it does not linger once the player count changes the meter's shape.
+		// it so it does not linger once the meter's shape changes.
 		Dimension wanted = getPreferredSize();
 		if (wanted != null)
 		{
@@ -125,11 +125,9 @@ public abstract class AbstractMeterOverlay extends Overlay
 		style.part = part;
 		style.now = System.currentTimeMillis();
 		style.scalePercent = scale;
-		style.layout = config.layout();
 		style.alignment = config.alignment();
 		style.font = config.font();
 		style.cellWidth = config.cellWidth();
-		style.maxPlayers = config.maxPlayers();
 		style.backgroundOpacityPercent = config.backgroundOpacity();
 		style.selfColor = config.selfColor();
 		style.showSelfMarker = config.showSelfMarker();
@@ -140,12 +138,11 @@ public abstract class AbstractMeterOverlay extends Overlay
 		style.showEncounterBar = config.showEncounterBar();
 		style.showEncounterTarget = config.showEncounterTarget();
 		style.showEncounterDps = config.showEncounterDps();
-		style.showEncounterRank = config.showEncounterRank();
 		style.barHeightPercent = config.barHeight();
 		style.textSizePercent = config.textSize();
 		style.showPlayerBars = config.showPlayerBars();
 		style.compactPlayers = config.compactPlayers();
-		style.showSelfAsYou = config.showSelfAsYou();
+		style.displayName = config.customDisplayName();
 		style.leftStat = config.leftStat();
 		style.rightStat = config.rightStat();
 		return style;
@@ -184,7 +181,7 @@ public abstract class AbstractMeterOverlay extends Overlay
 			return null;
 		}
 		String name = Text.removeTags(local.getName()).replace('\u00A0', ' ');
-		if (idle == null || !idle.players.get(0).name.equals(name))
+		if (idle == null || !idle.player.name.equals(name))
 		{
 			idle = EncounterStats.idle(name);
 		}

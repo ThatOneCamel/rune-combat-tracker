@@ -25,13 +25,13 @@ public class DotTrackingTest
 
 	private void attack(long time, Object creature)
 	{
-		tracker.addHit(new Hit(time, "Me", "Guard", 10, HitSource.SELF));
+		tracker.addHit(new Hit(time, "Me", "Guard", 10));
 		tracker.markAttacked(creature);
 	}
 
 	private void dot(long time, DotType type, int amount, Object creature)
 	{
-		tracker.addDot(new DotHit(time, "Guard", type, amount), creature, true);
+		tracker.addDot(new DotHit(time, "Guard", type, amount), creature);
 	}
 
 	private int dotTotal()
@@ -59,7 +59,7 @@ public class DotTrackingTest
 		assertEquals(20, e.totalDamage);
 		assertEquals(2.0, e.dps, DELTA);
 		assertEquals(10, e.maxHit);
-		assertEquals(2, e.player("Me").getSwings());
+		assertEquals(2, e.player.getSwings());
 	}
 
 	@Test
@@ -79,7 +79,7 @@ public class DotTrackingTest
 		assertEquals(31, e.shieldDamage);
 		assertEquals(20, e.totalDamage);
 		assertEquals(10, e.maxHit);
-		assertEquals(2, e.player("Me").getSwings());
+		assertEquals(2, e.player.getSwings());
 		assertEquals(10_000, e.durationMs);
 
 		Filepath file = new EncounterLog(Filepath.Unchecked.getRooted(folder.getRoot().toPath()), new Gson()).append(tracker.end(11_000));
@@ -107,7 +107,7 @@ public class DotTrackingTest
 		dot(9000, DotType.POISON, 5, guard);
 
 		assertEquals(0, tracker.current().durationMs);
-		assertEquals(16_000, tracker.expire(16_000, 15_000) == null ? 0 : tracker.endedAt());
+		assertEquals(16_000, tracker.expire(16_000, 15_000, held -> false) == null ? 0 : tracker.endedAt());
 	}
 
 	@Test
@@ -119,8 +119,6 @@ public class DotTrackingTest
 		dot(2000, DotType.POISON, 7, guard);
 
 		assertEquals(5, dotTotal());
-		tracker.addDot(new DotHit(3000, "Guard", DotType.POISON, 7), guard, false);
-		assertEquals(12, dotTotal());
 	}
 
 	@Test

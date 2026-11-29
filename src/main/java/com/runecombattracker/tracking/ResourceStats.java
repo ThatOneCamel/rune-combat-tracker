@@ -40,9 +40,6 @@ public final class ResourceStats
 				case AMMO_USED:
 					counts.merge(use.item, use.amount, Integer::sum);
 					break;
-				default:
-					// Attacks are not spending.
-					break;
 			}
 		}
 		prayerLost = lost;
